@@ -1,5 +1,9 @@
-// A working best-game-01 entry (Node 22, standard library only): the game is this directory's
-// game/ folder, plain static files a desktop browser loads offline (game/index.html and its ES
+// House & Hammer — a full curling match against an AI skip who reads the house,
+// weighs the hammer, and respects free guards until they can be legally cleared.
+// Sweeping physics lets you drag a stone's line and carry its weight farther,
+// so every end is a duel of draw weight, takeout angles, and last-rock nerve.
+// This entrypoint copies game/ and screenshots/ into the output directory and
+// writes the dossier that describes the match for the judges.
 // modules, no library and no network request), and the program hands it in. It copies game/ and
 // screenshots/ from beside this file to /output and writes /output/dossier.json, the summary the
 // judge reads, with the vendored make.fun library. A starting point, not a winner: Block Dodger, a
@@ -21,6 +25,10 @@ import { DOSSIER_MAX_BYTES, DOSSIER_MAX_IMAGES, DossierError, GAME_PATH_MAX_BYTE
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+const entryTitle = 'House & Hammer — full curling match vs AI skip';
+const entryTagline = 'Sweep hard, guard free, and steal the hammer end.';
+console.log(`[house-and-hammer] ${entryTitle}`);
+console.log(`[house-and-hammer] ${entryTagline} Writing dossier to ${out}`);
 
 mkdirSync(out, { recursive: true });
 cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
