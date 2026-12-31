@@ -1,69 +1,102 @@
-// The AI skip: it reads the house, names a plan (draw, guard, freeze,
-// take-out, hit-and-roll), then simulates a small fan of deliveries with
-// the real physics and plays the one that leaves the best position.
-// Skill scales execution error, not the quality of the plan.
-import { SHEET } from './config.js';
-import { inFreeGuardZone, inHouse, scoreEnd, simulate } from './physics.js';
+// The AI skip: reads the house, names a call (draw, guard, take-out, freeze,
+// peel), then searches a grid of aim / weight / turn through the real physics
+// and plays the shot whose settled position scores best. Difficulty is how
+// much execution noise is added after the search, never a dumber search.
+import { SHEET, STONE_R } from './config.js';
+import { simulateShot, distToButton } from './physics.js';
+import { countHouse, inHouse, inFreeGuardZone, freeGuardViolation } from './rules.js';
 
-function distToTee(s) { return Math.hypot(s.x - SHEET.teeX, s.y - SHEET.teeY); }
+export const DIFFICULTY = {
+  club: { label: 'Club skip', noise: 0.055, sweepSkill: 0.5 },
+  provincial: { label: 'Provincial skip', noise: 0.028, sweepSkill: 0.8 },
+  world: { label: 'World skip', noise: 0.012, sweepSkill: 1 },
+};
 
-// Position value for `team`: points we would score now, minus theirs,
-// with small bonuses for guards and buried stones.
-export function evaluate(stones, team) {
-  const score = scoreEnd(stones);
+// Value of a settled position for `team`: counting stones dominate, then
+// shot stone, guards sheltering counters, and stones parked near the button.
+export function evaluatePosition(stones, team, stonesLeftForTeam, stonesLeftForOpp) {
+  const { team: leader, points } = countHouse(stones);
   let value = 0;
-  if (score.team === team) value += score.points * 10;
-  else if (score.team !== -1) value -= score.points * 10;
-  for (const s of stones) {
-    if (s.out) continue;
-    const mine = s.team === team;
-    if (inHouse(s)) value += (mine ? 1 : -1) * Math.max(0, 3 - distToTee(s) / 45);
-    if (inFreeGuardZone(s) && Math.abs(s.y - SHEET.centreY) < 70) value += mine ? 0.9 : -0.9;
+  if (leader === team) value += points * 3.2;
+  else if (leader === 1 - team) value -= points * 3.2;
+  const mine = stones.filter((s) => !s.out && s.team === team);
+  const theirs = stones.filter((s) => !s.out && s.team !== team);
+  const bestMine = Math.min(...mine.map(distToButton), 99);
+  const bestTheirs = Math.min(...theirs.map(distToButton), 99);
+  value += Math.max(-2, Math.min(2, (bestTheirs - bestMine) * 0.9));
+  for (const s of mine) {
+    if (inHouse(s)) value += Math.max(0, 1.1 - distToButton(s) * 0.45);
+    if (inFreeGuardZone(s)) {
+      // A guard is worth more when it shelters a counting stone behind it.
+      const sheltered = mine.some((m) => inHouse(m) && Math.abs(m.x - s.x) < 0.55 && m.y > s.y);
+      value += sheltered ? 0.85 : 0.35;
+    }
   }
+  for (const s of theirs) {
+    if (inFreeGuardZone(s)) value -= 0.3;
+  }
+  // With the last stone still to come, a tied house is a fine place to be.
+  if (stonesLeftForTeam > stonesLeftForOpp) value += 0.4;
+  if (stonesLeftForOpp > stonesLeftForTeam) value -= 0.4;
   return value;
 }
 
-function candidateShots(stones, team) {
-  const shots = [];
-  const foe = stones.filter((s) => !s.out && s.team !== team);
+function candidateCalls(stones, team) {
+  const opp = stones.filter((s) => !s.out && s.team !== team);
   const mine = stones.filter((s) => !s.out && s.team === team);
-  const score = scoreEnd(stones);
-  const add = (plan, aimY, weight, curl) => shots.push({ plan, aimY, weight, curl });
-  // Draws to the button and to either side of it, both turns.
-  for (const curl of [-1, 1]) {
-    add('Draw to the button', SHEET.teeY - curl * 37, 51, curl);
-    add('Draw top four', SHEET.teeY - 55 - curl * 37, 48, curl);
-    add('Draw back four', SHEET.teeY + 55 - curl * 37, 54, curl);
-    add('Centre guard', SHEET.centreY - curl * 26, 39, curl);
-    add('Corner guard', SHEET.centreY - 95 - curl * 26, 40, curl);
-    add('Corner guard', SHEET.centreY + 95 - curl * 26, 40, curl);
+  const calls = [
+    { kind: 'draw', label: 'Draw to the button', aimX: 0, speeds: [3.8, 3.9, 3.98, 4.06] },
+    { kind: 'guard', label: 'Centre guard', aimX: 0, speeds: [3.42, 3.55, 3.66] },
+    { kind: 'corner', label: 'Corner guard', aimX: 1.05, speeds: [3.5, 3.62] },
+    { kind: 'corner', label: 'Corner guard', aimX: -1.05, speeds: [3.5, 3.62] },
+  ];
+  const oppInHouse = opp.filter(inHouse).sort((a, b) => distToButton(a) - distToButton(b));
+  for (const target of oppInHouse.slice(0, 3)) {
+    calls.push({ kind: 'takeout', label: 'Take-out', aimX: target.x, speeds: [4.55, 4.85, 5.2, 5.6], target });
+    calls.push({ kind: 'freeze', label: 'Freeze', aimX: target.x, speeds: [3.95, 4.08], target });
   }
-  // Take-outs and freezes on every opposing stone that matters.
-  for (const target of foe) {
-    if (!inHouse(target) && !inFreeGuardZone(target)) continue;
-    const aimY = target.y - Math.sign(target.y - SHEET.centreY || 1) * 8;
-    add('Take-out', aimY, 76, target.y >= SHEET.centreY ? 1 : -1);
-    add('Hit and roll', aimY + 26, 68, 1);
-    add('Hit and roll', aimY - 26, 68, -1);
-    if (inHouse(target)) add('Freeze', target.y - 30, 50, 1);
+  const oppGuards = opp.filter(inFreeGuardZone);
+  for (const target of oppGuards.slice(0, 2)) {
+    calls.push({ kind: 'peel', label: 'Peel the guard', aimX: target.x, speeds: [5.2, 5.7], target });
+    calls.push({ kind: 'raise', label: 'Raise', aimX: target.x, speeds: [4.35, 4.6], target });
   }
-  // If we already lie shot behind a guard, protect it; if blank, guard.
-  if (score.team === team && mine.length) add('Guard the shot stone', SHEET.centreY - 20, 40, 1);
-  return shots;
+  if (mine.length && oppInHouse.length) {
+    calls.push({ kind: 'draw', label: 'Draw behind cover', aimX: mine[0].x, speeds: [3.9, 4.0] });
+  }
+  return calls;
 }
 
-// Choose a delivery. Returns { plan, aimY, weight, curl } with execution
-// error folded in according to skill (0..1). rng is injectable for tests.
-export function chooseShot(stones, team, skill, rng = Math.random) {
-  const shots = candidateShots(stones, team);
-  let best = null;
-  for (const shot of shots) {
-    const result = simulate(stones, shot.aimY, shot.weight, shot.curl, null, team);
-    const value = evaluate(result.stones, team) + rng() * 0.15;
-    if (!best || value > best.value) best = { ...shot, value };
+// Search every call over aim offsets and both turns; return the best shot
+// plus the runner-up calls so the UI can show what the skip considered.
+export function chooseShot(stones, team, context) {
+  const { throwNumber, leftMine, leftOpp } = context;
+  const results = [];
+  for (const call of candidateCalls(stones, team)) {
+    for (const speed of call.speeds) {
+      for (const turn of [-1, 1]) {
+        for (const aimOff of [-0.85, -0.45, -0.15, 0.15, 0.45, 0.85]) {
+          const aimX = call.aimX + aimOff * (turn > 0 ? 1 : -1) * 0.9 - turn * 0.35;
+          const sim = simulateShot(stones, team, aimX, speed, turn, { dt: 1 / 45 });
+          if (!sim.crossedHog && !sim.delivered.out) continue;
+          if (freeGuardViolation(stones, sim.stones, team, throwNumber)) continue;
+          const value = evaluatePosition(sim.stones, team, leftMine - 1, leftOpp);
+          results.push({ ...call, aimX, speed, turn, value });
+        }
+      }
+    }
   }
-  const err = (1 - skill) * 26;
-  best.aimY += (rng() * 2 - 1) * err;
-  best.weight += (rng() * 2 - 1) * err * 0.22;
-  return best;
+  results.sort((a, b) => b.value - a.value);
+  return { best: results[0], considered: results.slice(0, 4) };
+}
+
+// Apply execution noise for the chosen difficulty (seeded by caller rng).
+export function executeShot(shot, difficulty, rng = Math.random) {
+  const n = DIFFICULTY[difficulty].noise;
+  return {
+    aimX: shot.aimX + (rng() * 2 - 1) * n * 6,
+    speed: shot.speed * (1 + (rng() * 2 - 1) * n),
+    turn: shot.turn,
+    label: shot.label,
+    kind: shot.kind,
+  };
 }

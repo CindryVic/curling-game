@@ -1,63 +1,59 @@
-// Stone physics: rolling friction, curl from spin, sweeping, and
-// equal-mass stone collisions. Pure functions over plain stone objects
-// so the AI can simulate candidate shots with the exact same rules.
-import { ICE, SHEET, STONE_R, WEIGHT } from './config.js';
+// Stone physics: sliding friction, late curl, sweeping, elastic take-outs.
+// Pure functions over plain stone objects so the AI can simulate thousands of
+// candidate shots with exactly the rules the live game uses.
+import { SHEET, STONE_R, PHYSICS } from './config.js';
 
-export function makeStone(team, x, y) {
-  return { team, x, y, vx: 0, vy: 0, spin: 0, angle: 0, moving: false, out: false, swept: false };
+let nextId = 1;
+export function makeStone(team, x, y, vx = 0, vy = 0, turn = 0) {
+  return { id: nextId++, team, x, y, vx, vy, turn, angle: Math.random() * 6.28, moving: vx !== 0 || vy !== 0, out: false };
 }
-
-export function launchSpeed(weight) {
-  const t = Math.max(0, Math.min(100, weight)) / 100;
-  return WEIGHT.minSpeed + (WEIGHT.maxSpeed - WEIGHT.minSpeed) * t;
+export function cloneStones(stones) {
+  return stones.map((s) => ({ ...s }));
 }
-
-// Deliver a stone from the hack: aimY is where the line crosses the tee
-// line, curl is -1 (in-turn, bends up-screen) or +1 (out-turn, bends down).
-export function deliver(stone, aimY, weight, curl) {
-  const speed = launchSpeed(weight);
-  const dx = SHEET.teeX - SHEET.hackX;
-  const dy = aimY - SHEET.centreY;
-  const len = Math.hypot(dx, dy);
-  stone.x = SHEET.hackX; stone.y = SHEET.centreY;
-  stone.vx = speed * dx / len; stone.vy = speed * dy / len;
-  stone.spin = curl; stone.moving = true; stone.out = false;
-  return stone;
-}
-
 export function speedOf(s) { return Math.hypot(s.vx, s.vy); }
-export function anyMoving(stones) { return stones.some((s) => s.moving && !s.out); }
+export function distToButton(s) { return Math.hypot(s.x, s.y - SHEET.teeY); }
 
-// One fixed step. `sweeping` is true while the brush is working the
-// delivered stone: less friction (stone runs farther) and less curl.
-export function stepStones(stones, dt, sweeping, events) {
+// One fixed step. `sweeping` is true while brooms work the delivered stone:
+// less friction (the stone runs farther) and less curl (the line straightens).
+export function stepStones(stones, dt, sweepingId = -1) {
   for (const s of stones) {
-    if (!s.moving || s.out) continue;
-    const sp = speedOf(s);
-    if (sp <= ICE.stopSpeed) { s.vx = 0; s.vy = 0; s.moving = false; continue; }
-    const ux = s.vx / sp, uy = s.vy / sp;
-    // Curl: lateral acceleration perpendicular to travel, stronger as
-    // the stone slows (the classic late bend), tamed by sweeping.
-    const late = Math.min(1.6, 260 / Math.max(sp, 90));
-    const curl = ICE.curlAccel * s.spin * late * (sweeping && s.swept ? ICE.sweptCurlFactor : 1);
-    s.vx += -uy * curl * dt;
-    s.vy += ux * curl * dt;
-    const fric = (sweeping && s.swept ? ICE.sweptFriction : ICE.friction) * dt;
-    const nsp = Math.max(0, speedOf(s) - fric);
-    const k = nsp / Math.max(speedOf(s), 0.001);
-    s.vx *= k; s.vy *= k;
-    s.x += s.vx * dt; s.y += s.vy * dt;
-    s.angle += s.spin * dt * 1.4;
-    if (s.x > SHEET.backX + STONE_R || s.y < SHEET.top - STONE_R || s.y > SHEET.bottom + STONE_R || s.x < SHEET.left - 40) {
-      s.out = true; s.moving = false; s.vx = 0; s.vy = 0;
-      if (events) events.push({ type: 'out', stone: s });
+    if (s.out) continue;
+    const v = speedOf(s);
+    if (v <= 0) { s.moving = false; continue; }
+    s.moving = true;
+    const swept = s.id === sweepingId;
+    const ux = s.vx / v, uy = s.vy / v;
+    // Friction opposes travel; a swept path is polished ice.
+    const decel = PHYSICS.friction * (swept ? PHYSICS.sweptFriction : 1);
+    let nv = Math.max(0, v - decel * dt);
+    if (nv < PHYSICS.stopSpeed) nv = 0;
+    s.vx = ux * nv; s.vy = uy * nv;
+    // Curl: lateral acceleration in the turn direction, strongest late in
+    // the slide when the stone is slow — the classic curling bend.
+    if (nv > 0 && s.turn !== 0) {
+      const late = Math.min(1.6, 1.15 / (0.35 + nv));
+      const lat = s.turn * PHYSICS.curl * late * (swept ? PHYSICS.sweptCurl : 1);
+      // Positive turn is a clockwise handle (seen from above): curls right.
+      s.vx += uy * lat * dt;
+      s.vy += -ux * lat * dt;
+    }
+    s.x += s.vx * dt;
+    s.y += s.vy * dt;
+    s.angle += s.turn * PHYSICS.spinRate * dt * Math.min(1, nv);
+    if (nv === 0) { s.vx = 0; s.vy = 0; s.moving = false; }
+  }
+  collide(stones);
+  for (const s of stones) {
+    if (s.out) continue;
+    if (Math.abs(s.x) > SHEET.halfWidth + STONE_R * 0.4 || s.y > SHEET.backY + STONE_R || s.y < -1.2) {
+      s.out = true; s.vx = 0; s.vy = 0; s.moving = false;
     }
   }
-  collide(stones, events);
 }
 
-// Elastic collisions between equal-mass stones with a little energy loss.
-export function collide(stones, events) {
+// Equal-mass elastic collisions with a little energy loss: a square hit
+// transfers almost everything, a thin hit rolls the shooter sideways.
+export function collide(stones) {
   for (let i = 0; i < stones.length; i++) {
     const a = stones[i];
     if (a.out) continue;
@@ -68,63 +64,45 @@ export function collide(stones, events) {
       const d2 = dx * dx + dy * dy, min = STONE_R * 2;
       if (d2 >= min * min || d2 === 0) continue;
       const d = Math.sqrt(d2), nx = dx / d, ny = dy / d;
-      const push = (min - d) / 2;
-      a.x -= nx * push; a.y -= ny * push;
-      b.x += nx * push; b.y += ny * push;
-      const rel = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
-      if (rel <= 0) continue;
-      const impulse = rel * (1 + ICE.restitution) / 2;
+      const overlap = (min - d) / 2;
+      a.x -= nx * overlap; a.y -= ny * overlap;
+      b.x += nx * overlap; b.y += ny * overlap;
+      const rvx = a.vx - b.vx, rvy = a.vy - b.vy;
+      const along = rvx * nx + rvy * ny;
+      if (along <= 0) continue;
+      const impulse = along * PHYSICS.restitution;
       a.vx -= impulse * nx; a.vy -= impulse * ny;
       b.vx += impulse * nx; b.vy += impulse * ny;
-      a.moving = speedOf(a) > ICE.stopSpeed;
-      b.moving = speedOf(b) > ICE.stopSpeed;
-      // A struck stone picks up a whisper of the striker's turn.
-      b.spin = a.spin * 0.35;
-      if (events) events.push({ type: 'hit', a, b, strength: rel });
+      // A glancing blow picks up a little rotation from the contact.
+      b.turn += (rvx * ny - rvy * nx) * 0.12;
+      b.turn = Math.max(-1.4, Math.min(1.4, b.turn));
+      a.hit = Math.max(a.hit || 0, along);
+      b.hit = Math.max(b.hit || 0, along);
     }
   }
 }
 
-// Simulate a delivery on copies; used for the aim preview and the AI.
-// Capped steps keep it cheap: at most ~14 simulated seconds.
-export function simulate(stones, aimY, weight, curl, sweepPlan, team = -1) {
-  const copies = stones.filter((s) => !s.out).map((s) => ({ ...s, moving: false, vx: 0, vy: 0, swept: false }));
-  const shot = makeStone(team, SHEET.hackX, SHEET.centreY);
-  shot.swept = true;
-  deliver(shot, aimY, weight, curl);
-  copies.push(shot);
-  const path = [{ x: shot.x, y: shot.y }];
-  const dt = 1 / 60;
-  for (let step = 0; step < 840 && anyMoving(copies); step++) {
-    const sweeping = sweepPlan ? sweepPlan(step * dt, shot) : false;
-    stepStones(copies, dt, sweeping, null);
-    if (step % 6 === 0) path.push({ x: shot.x, y: shot.y });
-  }
-  return { stones: copies, shot, path };
+export function anyMoving(stones) {
+  return stones.some((s) => !s.out && speedOf(s) > 0);
 }
 
-// Curling scoring: only the team with the closest stone to the tee
-// scores, one point per stone closer than the opponent's best.
-export function scoreEnd(stones) {
-  const live = stones.filter((s) => !s.out)
-    .map((s) => ({ team: s.team, dist: Math.hypot(s.x - SHEET.teeX, s.y - SHEET.teeY) }))
-    .filter((s) => s.dist <= SHEET.houseOuter + STONE_R)
-    .sort((a, b) => a.dist - b.dist);
-  if (!live.length) return { team: -1, points: 0, counting: [] };
-  const winner = live[0].team;
-  const counting = [];
-  for (const s of live) {
-    if (s.team !== winner) break;
-    counting.push(s);
+// Simulate a whole delivery without touching the live stones. Returns the
+// settled stones, the delivered stone, its path (for the aim ghost), and
+// whether it ever crossed the far hog line.
+export function simulateShot(stones, team, aimX, speed, turn, opts = {}) {
+  const sim = cloneStones(stones).filter((s) => !s.out);
+  const dirX = aimX - 0, dirY = SHEET.teeY - SHEET.hackY;
+  const len = Math.hypot(dirX, dirY);
+  const stone = makeStone(team, 0, SHEET.hackY, (dirX / len) * speed, (dirY / len) * speed, turn);
+  sim.push(stone);
+  const path = [];
+  const dt = opts.dt || 1 / 60;
+  let crossedHog = false;
+  for (let t = 0; t < 30; t += dt) {
+    stepStones(sim, dt, opts.sweep ? stone.id : -1);
+    if (stone.y - STONE_R > SHEET.hogY) crossedHog = true;
+    if (opts.recordPath && path.length < 400 && Math.round(t / dt) % 9 === 0) path.push({ x: stone.x, y: stone.y });
+    if (!anyMoving(sim)) break;
   }
-  return { team: winner, points: counting.length, counting };
-}
-
-export function inHouse(s) {
-  return !s.out && Math.hypot(s.x - SHEET.teeX, s.y - SHEET.teeY) <= SHEET.houseOuter + STONE_R;
-}
-// Free-guard zone: in front of the tee line, outside the house.
-export function inFreeGuardZone(s) {
-  return !s.out && s.x > SHEET.hogFarX && s.x < SHEET.teeX && !inHouse(s)
-    && Math.abs(s.y - SHEET.centreY) < SHEET.houseOuter + 30;
+  return { stones: sim, delivered: stone, path, crossedHog };
 }
