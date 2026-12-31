@@ -1,49 +1,59 @@
-# House & Hammer — Curling Tactics
+# Button & Broom — Curling Club
 
-[![make.fun](https://make.fun/badge/best-curling-game-20261228-2125.svg)](https://make.fun/c/best-curling-game-20261228-2125)
-[![rank](https://make.fun/badge/best-curling-game-20261228-2125/CindryVic/curling-game/rank.svg)](https://make.fun/c/best-curling-game-20261228-2125)
-[![reward](https://make.fun/badge/best-curling-game-20261228-2125/CindryVic/curling-game/reward.svg)](https://make.fun/c/best-curling-game-20261228-2125)
+[![make.fun bounty](https://img.shields.io/badge/make.fun-best%20curling%20game-c62f3b)](https://make.fun/c/best-curling-game-20261228-2125)
+[![license](https://img.shields.io/badge/license-MIT-c9a45c)](LICENSE)
+[![play](https://img.shields.io/badge/play-static%20files-2456a6)](#play)
 
-A complete curling game in the browser, entered in the make.fun
-[best curling game bounty](https://make.fun/c/best-curling-game-20261228-2125).
-Sheet from above, eight stones a side, hammer, ends, and a skip who
-plans: draw around the guard, freeze on shot stone, or take it out —
-then sweep like you mean it.
+A complete curling game in plain static files, built for the
+[make.fun best curling game bounty](https://make.fun/c/best-curling-game-20261228-2125).
+Ember vs Honey over 4 ends: call the shot, set the weight, choose the handle,
+then sweep the line as the stone curls home.
+
+![Cover](screenshots/1-cover.jpg)
 
 ## Play
 
-Serve the `game/` folder with any static server and open it, e.g.
-`python3 -m http.server -d game 8080`, then visit http://localhost:8080.
-No build step, no network requests, no assets to load.
+Serve `game/` with any static server — no build step, no network:
 
-- **Mouse** aims (the dotted line is the predicted curling path),
-  **wheel** or **W/S** sets weight, **Q/E** picks in-turn or out-turn.
-- **Click / Space** delivers; **hold mouse or Space** while the stone
-  slides to sweep — sweeping carries the stone farther and straighter.
-- Preset buttons set guard / draw / take-out weight. **M** mutes.
-- Modes: vs AI at two strengths, or 2-player hotseat; 1, 3 or 5 ends,
-  extra end on a tie.
+```sh
+node serve.ts        # then open http://localhost:8080
+```
 
-## The curling
-
-Real rules where they create tactics: only the closest stone's team
-scores, hammer passes to the team that did not score (a blank end
-keeps it), stones stopping short of the far hog line are removed, and
-the five-rock free-guard rule protects early guards. The AI skip reads
-the house, names a plan (draw, guard, freeze, take-out, hit-and-roll),
-simulates candidate deliveries with the game's own physics, and plays
-the best line it finds; its difficulty is execution error, not
-stupidity. Physics covers rolling friction, late curl that grows as
-the stone slows, sweeping that straightens and extends, and
-equal-mass stone collisions with roll.
+- **Modes:** vs AI skip (club / provincial / world), 2-player hotseat, and a
+  6-stone draw challenge scored against the button.
+- **Shot calls:** guard, draw, freeze, hit and peel presets set weight and a
+  curl-compensated aim; mouse aims, wheel trims weight, Q/E picks the turn.
+- **Sweeping:** hold Space (or the mouse) while your stone runs — brooms make
+  it travel farther and straighten its line, leaving a polished brush trail.
+- **Real rules:** hammer and last-stone advantage, blank ends keep the hammer,
+  free-guard zone for the first five stones, hog-line faults, extra end on a tie.
+- **AI skip:** searches draws, guards, freezes, take-outs, peels and raises
+  through the same physics, then executes with difficulty-based noise.
+- **Feel:** late curl that bends hardest as the stone slows, elastic take-outs
+  with roll, synthesised rumble / clack / broom sound (M to mute), ghost line
+  (P), fast ice (F), help (H).
 
 ## Layout
 
-- `game/` — the playable game: `index.html` plus ES modules in
-  `game/src/` (`config`, `physics`, `ai`, `state`, `render`, `audio`,
-  `shots`, `main`), one job each.
-- `main.ts` — hand-in program: copies `game/` and `screenshots/` to
-  `/output` and writes `dossier.json` via `vendor/makefun-game.ts`.
-- `screenshots/` — renders of the game itself (`?shot=cover|aim|end|title`).
+| File | Job |
+| --- | --- |
+| `game/index.html`, `game/style.css` | Clubhouse page: scoreboard, sheet, controls |
+| `game/src/config.js` | Sheet geometry, teams, weights, physics constants |
+| `game/src/physics.js` | Friction, curl, sweeping, collisions, shot simulation |
+| `game/src/rules.js` | Counting the house, free guards, hog line, hammer |
+| `game/src/ai.js` | The skip: candidate calls, search, position evaluation |
+| `game/src/render.js` | Sheet, house, stones, brush trail, house inset |
+| `game/src/main.js` | Match flow, ends, controls wiring |
+| `game/src/audio.js` | Synthesised rink sound, no audio files |
+| `game/src/shots.js` | Deterministic screenshot scenes (`?shot=cover` etc.) |
+| `main.ts` | Hands in `game/` + `screenshots/` and writes `dossier.json` |
 
-MIT licensed; original art, names and generated sound.
+## Hand in
+
+```sh
+mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
+node --test tests/curling.test.mjs
+```
+
+MIT licensed. Original teams, art and sound; any resemblance to a real rink
+is the ice talking.
