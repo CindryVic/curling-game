@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>House &amp; Hammer — Full Curling Match vs AI Skip</title>
+<meta name="description" content="A complete curling game in the browser: real curl physics, sweeping, free guards, hammer, an AI skip that searches shots on the same ice, local 2-player, and a 10-shot draw challenge.">
+<style>
+  :root{
+    --ink:#eaf2fb; --dim:#9db4cc; --panel:#0e1b2c; --panel2:#12263d;
+    --line:#24405f; --red:#e5484d; --yellow:#f5c518; --accent:#57c7ff;
+    --good:#3ddc97; --bad:#ff7a72;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Georgia,'Times New Roman',serif;color:var(--ink);
+    background:radial-gradient(1200px 700px at 50% -10%,#1d3a5c 0%,#0a1626 55%,#060e1a 100%);
+    min-height:100vh}
+  header{max-width:1180px;margin:0 auto;padding:18px 16px 4px;display:flex;
+    flex-wrap:wrap;align-items:baseline;gap:10px 18px}
+  h1{font-size:34px;margin:0;letter-spacing:.5px}
+  h1 .amp{color:var(--accent)}
+  .tag{color:var(--dim);font-style:italic;font-size:15px}
+  main{max-width:1180px;margin:0 auto;padding:8px 16px 28px}
+  .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+  button,select{font-family:inherit;font-size:15px;color:var(--ink);
+    background:var(--panel2);border:1px solid var(--line);border-radius:9px;
+    padding:7px 13px;cursor:pointer}
+  button:hover,select:hover{border-color:var(--accent)}
+  button.primary{background:#175a86;border-color:var(--accent);font-weight:bold}
+  button.on{background:#175a86;border-color:var(--accent)}
+  button:disabled{opacity:.45;cursor:default}
+  .stage{position:relative;border:1px solid var(--line);border-radius:14px;
+    overflow:hidden;box-shadow:0 18px 50px rgba(0,0,0,.55);background:#dcebf7}
+  canvas{display:block;width:100%;height:auto;touch-action:none}
+  .grid{display:grid;grid-template-columns:1.25fr 1fr 1.1fr;gap:12px;margin-top:12px}
+  @media(max-width:900px){.grid{grid-template-columns:1fr}}
+  .card{background:linear-gradient(180deg,var(--panel2),var(--panel));
+    border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+  .card h2{margin:0 0 8px;font-size:17px;letter-spacing:.4px}
+  .card p,.card li{color:var(--dim);font-size:14.5px;line-height:1.5}
+  .card ul{margin:6px 0;padding-left:18px}
+  table{border-collapse:collapse;width:100%;font-size:14.5px}
+  th,td{border-bottom:1px solid var(--line);padding:4px 6px;text-align:center}
+  th{color:var(--dim);font-weight:normal}
+  td.team{text-align:left;font-weight:bold}
+  .dot{display:inline-block;width:11px;height:11px;border-radius:50%;
+    margin-right:7px;vertical-align:-1px;border:2px solid #dfe9f4}
+  .dot.red{background:var(--red)} .dot.yel{background:var(--yellow)}
+  #log{height:168px;overflow-y:auto;font-size:14px;line-height:1.55;color:var(--dim)}
+  #log b{color:var(--ink)}
+  .stones{font-size:19px;letter-spacing:3px;min-height:26px}
+  .stones .used{opacity:.22}
+  label{font-size:14.5px;color:var(--dim)}
+  input[type=range]{width:170px;vertical-align:middle;accent-color:var(--accent)}
+  .powerwrap{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  #call{font-size:16.5px;min-height:24px}
+  #call b{color:var(--accent)}
+  kbd{background:#0a1626;border:1px solid var(--line);border-bottom-width:2px;
+    border-radius:5px;padding:0 6px;font-family:inherit;font-size:13px}
+  footer{max-width:1180px;margin:0 auto;padding:0 16px 26px;color:var(--dim);
+    font-size:13.5px;font-style:italic}
+  .overlay{position:absolute;inset:0;display:none;align-items:center;justify-content:center;
+    background:rgba(6,14,26,.62);text-align:center;padding:20px}
+  .overlay.show{display:flex}
+  .overlay .box{background:rgba(14,27,44,.94);border:1px solid var(--accent);
+    border-radius:16px;padding:26px 34px;max-width:560px}
+  .overlay h2{margin:0 0 8px;font-size:30px}
+  .overlay p{color:var(--dim);line-height:1.55}
+</style>
+</head>
+<body>
+<header>
+  <h1>House <span class="amp">&amp;</span> Hammer</h1>
+  <span class="tag">a full curling match against an AI skip who plans on the same ice you slide on</span>
+</header>
+<main>
+  <div class="bar" role="toolbar" aria-label="Game controls">
+    <button id="mode-ai" class="on">🥌 vs AI Skip</button>
+    <button id="mode-2p">👥 2 Players</button>
+    <button id="mode-challenge">🎯 Draw Challenge</button>
+    <label>Ends
+      <select id="ends"><option>1</option><option>4</option><option selected>8</option><option>10</option></select>
+    </label>
+    <label>AI
+      <select id="difficulty">
+        <option value="club">Club curler</option>
+        <option value="skip" selected>Skip</option>
+        <option value="world">World champion</option>
+      </select>
+    </label>
+    <button id="new-match" class="primary">New match</button>
+    <button id="hint" title="Ask your skip: searches the same physics for the best shot">🧭 Skip's call</button>
+    <button id="sound" class="on">🔊 Sound</button>
+  </div>
+
+  <div class="stage">
+    <canvas id="sheet" width="1100" height="620" aria-label="Curling sheet"></canvas>
+    <div class="overlay" id="overlay">
+      <div class="box">
+        <h2 id="overlay-title"></h2>
+        <p id="overlay-body"></p>
+        <button id="overlay-btn" class="primary">Play again</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="bar powerwrap">
+    <span id="call">Welcome to the sheet.</span>
+  </div>
+  <div class="bar powerwrap" id="delivery-bar">
+    <label>Weight <input type="range" id="power" min="180" max="640" value="306"> <span id="power-label"></span></label>
+    <span>Handle:
+      <button id="spin-left" title="In-turn: curls left (Q)">↩ In-turn</button>
+      <button id="spin-none" title="Dead handle (W)">— Dead</button>
+      <button id="spin-right" class="on" title="Out-turn: curls right (E)">↪ Out-turn</button>
+    </span>
+    <button id="deliver" class="primary">Deliver stone 🥌</button>
+    <button id="sweep" title="Hold while your stone slides (or hold Space)">🧹 Sweep! (hold)</button>
+    <span class="tag">Aim with the mouse on the ice · drag on the sheet to set weight</span>
+  </div>
+
+  <div class="grid">
+    <section class="card">
+      <h2>Scoreboard</h2>
+      <table id="scoreboard" aria-label="Scoreboard"></table>
+      <p id="hammer-line"></p>
+      <div class="stones" id="stones-left" aria-label="Stones remaining this end"></div>
+      <p id="shot-line"></p>
+    </section>
+    <section class="card">
+      <h2>Skip's notebook</h2>
+      <div id="log" aria-live="polite"></div>
+    </section>
+    <section class="card">
+      <h2>How to play</h2>
+      <ul>
+        <li><b>Aim</b> with the mouse — the dotted line is your slide path, bend included.</li>
+        <li><b>Weight</b>: drag on the sheet or use the slider. “Draw” weight dies on the button; takeout weight runs through the house.</li>
+        <li><b>Handle</b>: <kbd>Q</kbd>/<kbd>W</kbd>/<kbd>E</kbd> — rotation bends the stone late in the slide.</li>
+        <li><b>Sweep</b>: hold <kbd>Space</kbd> while your stone runs — it travels farther and straighter.</li>
+        <li>Only the team closest to the button scores. Last stone of the end is the <b>hammer</b>.</li>
+        <li>First five stones: centre guards can't be removed (free-guard rule) — the AI respects it, and so must you.</li>
+      </ul>
+    </section>
+  </div>
+</main>
+<footer>House &amp; Hammer — granite, pebble and patience. Physics, AI shot-search and tests share one core (<code>sim.js</code>); run <code>node main.ts</code> to serve, <code>node test.mjs</code> to verify the ice.</footer>
+<script type="module" src="./game.js"></script>
+</body>
+</html>
