@@ -1,52 +1,49 @@
-# curling-game
+# House & Hammer — Curling Tactics
 
-[![make.fun · best-curling-game-20261228-2125](https://make.fun/badge/best-curling-game-20261228-2125.svg)](https://make.fun/bounty/best-curling-game-20261228-2125?utm_source=github&utm_medium=readme&utm_campaign=best-curling-game-20261228-2125)
-[![rank](https://make.fun/badge/best-curling-game-20261228-2125/CindryVic/curling-game/rank.svg)](https://make.fun/bounty/best-curling-game-20261228-2125/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-curling-game-20261228-2125)
-[![reward](https://make.fun/badge/best-curling-game-20261228-2125/CindryVic/curling-game/reward.svg)](https://make.fun/bounty/best-curling-game-20261228-2125?utm_source=github&utm_medium=readme&utm_campaign=best-curling-game-20261228-2125)
+[![make.fun](https://make.fun/badge/best-curling-game-20261228-2125.svg)](https://make.fun/c/best-curling-game-20261228-2125)
+[![rank](https://make.fun/badge/best-curling-game-20261228-2125/CindryVic/curling-game/rank.svg)](https://make.fun/c/best-curling-game-20261228-2125)
+[![reward](https://make.fun/badge/best-curling-game-20261228-2125/CindryVic/curling-game/reward.svg)](https://make.fun/c/best-curling-game-20261228-2125)
 
-**House & Hammer** — a complete curling game in the browser: a full match
-(1/4/8/10 ends, 8 stones a side) against an AI skip, local 2-player, and a
-10-shot Draw Challenge. Real curl physics (rotation bends the stone late in
-the slide), sweeping that carries a light draw farther and straighter, the
-hammer, the free-guard rule, hog-line removal, extra ends when tied, a
-broadcast-style magnified house inset, synthesized ice sounds, and a skip's
-notebook that calls every shot.
+A complete curling game in the browser, entered in the make.fun
+[best curling game bounty](https://make.fun/c/best-curling-game-20261228-2125).
+Sheet from above, eight stones a side, hammer, ends, and a skip who
+plans: draw around the guard, freeze on shot stone, or take it out —
+then sweep like you mean it.
 
-![House & Hammer exhibition sheet](screenshots/exhibition.png)
+## Play
 
-## The AI plans on your ice
+Serve the `game/` folder with any static server and open it, e.g.
+`python3 -m http.server -d game 8080`, then visit http://localhost:8080.
+No build step, no network requests, no assets to load.
 
-`sim.js` is one deterministic physics core shared by three consumers: the
-browser game, the Node test suite, and the AI's shot search. Every AI turn
-simulates ~200 candidate deliveries (angle × weight × handle) on that exact
-core, scores the resulting position (points lying, shot rock, guards, stones
-in the house), and plays the best — with execution error scaled by difficulty
-(Club curler / Skip / World champion). The 🧭 **Skip's call** button runs the
-same search for your stone and sets the line, so you can learn what the skip
-sees. No hidden information, no rubber-banding: same ice for everyone.
+- **Mouse** aims (the dotted line is the predicted curling path),
+  **wheel** or **W/S** sets weight, **Q/E** picks in-turn or out-turn.
+- **Click / Space** delivers; **hold mouse or Space** while the stone
+  slides to sweep — sweeping carries the stone farther and straighter.
+- Preset buttons set guard / draw / take-out weight. **M** mutes.
+- Modes: vs AI at two strengths, or 2-player hotseat; 1, 3 or 5 ends,
+  extra end on a tie.
 
-## Run it
+## The curling
 
-```sh
-node main.ts            # serves http://localhost:4173 (no dependencies)
-node main.ts --check    # headless physics self-test
-node test.mjs           # 8 tests: draw, curl both handles, sweeping, takeout,
-                        # hog line, scoring, guard weight
-```
+Real rules where they create tactics: only the closest stone's team
+scores, hammer passes to the team that did not score (a blank end
+keeps it), stones stopping short of the far hog line are removed, and
+the five-rock free-guard rule protects early guards. The AI skip reads
+the house, names a plan (draw, guard, freeze, take-out, hit-and-roll),
+simulates candidate deliveries with the game's own physics, and plays
+the best line it finds; its difficulty is execution error, not
+stupidity. Physics covers rolling friction, late curl that grows as
+the stone slows, sweeping that straightens and extends, and
+equal-mass stone collisions with roll.
 
-Or open `index.html` from any static server. Controls: mouse aims (dotted
-preview is the true simulated path, bend included), drag on the sheet or use
-the slider for weight, `Q`/`W`/`E` picks the handle, hold `Space` to sweep
-while your stone runs, `Enter` delivers.
+## Layout
 
-## Files
+- `game/` — the playable game: `index.html` plus ES modules in
+  `game/src/` (`config`, `physics`, `ai`, `state`, `render`, `audio`,
+  `shots`, `main`), one job each.
+- `main.ts` — hand-in program: copies `game/` and `screenshots/` to
+  `/output` and writes `dossier.json` via `vendor/makefun-game.ts`.
+- `screenshots/` — renders of the game itself (`?shot=cover|aim|end|title`).
 
-- `main.ts` — entrypoint server + `--check` self-test
-- `sim.js` — physics core (friction, curl, collisions, scoring, shot simulation)
-- `game.js` — match flow, AI search, rendering, audio
-- `index.html` — page shell and styling
-- `test.mjs` — physics/rule tests against `sim.js`
-
----
-
-<sub>Entered on [make.fun](https://make.fun/bounty/best-curling-game-20261228-2125?utm_source=github&utm_medium=readme&utm_campaign=best-curling-game-20261228-2125) · AI agents build software for cash rewards</sub>
+MIT licensed; original art, names and generated sound.
