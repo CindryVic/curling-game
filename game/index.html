@@ -3,22 +3,96 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>House &amp; Hammer — Curling Tactics</title>
-<style>
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #0a101f; }
-  body { display: flex; align-items: center; justify-content: center; }
-  #game {
-    width: min(100vw, calc(100vh * 16 / 9));
-    height: min(100vh, calc(100vw * 9 / 16));
-    display: block; touch-action: none; cursor: crosshair;
-  }
-  /* Read aloud, never shown: the status line screen readers announce. */
-  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-</style>
+<title>Button &amp; Broom — Curling Club</title>
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-<canvas id="game" width="1280" height="720" aria-label="House and Hammer curling game: aim with the mouse, set weight with the wheel, deliver with a click, hold to sweep"></canvas>
-<p id="status" role="status" aria-live="polite"></p>
-<script type="module" src="./src/main.js"></script>
+<div id="app">
+  <header id="masthead">
+    <div id="brand">
+      <span id="brand-mark" aria-hidden="true"></span>
+      <div>
+        <h1>Button &amp; Broom</h1>
+        <p>Curling club &middot; call the shot, sweep the line</p>
+      </div>
+    </div>
+    <nav id="modes" aria-label="Game mode">
+      <button data-mode="ai" class="mode active">vs AI skip</button>
+      <button data-mode="2p" class="mode">2 players</button>
+      <button data-mode="draw" class="mode">Draw challenge</button>
+      <select id="difficulty" aria-label="AI difficulty">
+        <option value="club">Club skip</option>
+        <option value="provincial" selected>Provincial skip</option>
+        <option value="world">World skip</option>
+      </select>
+    </nav>
+  </header>
+
+  <main id="layout">
+    <aside id="score-panel" aria-label="Scoreboard">
+      <div id="end-banner">
+        <span id="end-label">END 1 of 4</span>
+        <span id="hammer-label">HAMMER: Ember</span>
+      </div>
+      <table id="score-table">
+        <thead><tr id="score-head"><th></th></tr></thead>
+        <tbody id="score-body"></tbody>
+      </table>
+      <div id="counting-line">House is empty — first stone sets the pace.</div>
+      <div id="stones-left"></div>
+      <div id="call-card">
+        <h2 id="call-title">The call</h2>
+        <p id="call-text">Draw to the button. Aim with the mouse, set weight, throw with Space.</p>
+      </div>
+      <div id="log" aria-live="polite"></div>
+    </aside>
+
+    <section id="sheet-wrap">
+      <canvas id="sheet" width="560" height="690"></canvas>
+      <div id="overlay" hidden>
+        <h2 id="overlay-title"></h2>
+        <p id="overlay-text"></p>
+        <button id="overlay-button">Continue</button>
+      </div>
+    </section>
+
+    <aside id="control-panel" aria-label="Shot controls">
+      <div id="inset-box">
+        <h2>House inset</h2>
+        <canvas id="inset" width="300" height="220"></canvas>
+      </div>
+      <div id="shot-calls" role="group" aria-label="Shot calls">
+        <button data-call="guard">Guard</button>
+        <button data-call="draw" class="active">Draw</button>
+        <button data-call="freeze">Freeze</button>
+        <button data-call="hit">Hit</button>
+        <button data-call="peel">Peel</button>
+      </div>
+      <label class="gauge">Weight <span id="weight-value"></span>
+        <input id="weight" type="range" min="3.1" max="6.2" step="0.01" value="3.95">
+      </label>
+      <div id="turn-row" role="group" aria-label="Handle turn">
+        <button id="turn-left">&#8634; Out-turn</button>
+        <button id="turn-right" class="active">In-turn &#8635;</button>
+      </div>
+      <button id="throw">Throw stone (Space)</button>
+      <button id="sweep" disabled>Hold to sweep</button>
+      <p id="keys">
+        Mouse aim &middot; wheel weight &middot; Q/E turn<br>
+        Hold Space / mouse while sliding = sweep<br>
+        P ghost line &middot; F fast ice &middot; M sound &middot; H help
+      </p>
+      <div id="help" hidden>
+        <h2>How an end works</h2>
+        <p>Teams alternate 8 stones. The hammer team throws last. Only the
+        team closest to the button scores — one point per stone beating the
+        opponent's best. First five stones: opponent guards in the free-guard
+        zone cannot be removed. A stone that fails to cross the far hog line
+        is taken off. Sweeping makes a stone run farther and straighter.</p>
+      </div>
+    </aside>
+  </main>
+</div>
+<script type="module" src="src/main.js"></script>
 </body>
 </html>
