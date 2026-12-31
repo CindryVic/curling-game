@@ -1,8 +1,9 @@
 # Button & Broom — Curling Club
 
-[![make.fun bounty](https://img.shields.io/badge/make.fun-best%20curling%20game-c62f3b)](https://make.fun/c/best-curling-game-20261228-2125)
+[![make.fun · best-curling-game-20261228-2125](https://make.fun/badge/best-curling-game-20261228-2125.svg)](https://make.fun/bounty/best-curling-game-20261228-2125?utm_source=github&utm_medium=readme&utm_campaign=best-curling-game-20261228-2125)
+[![rank](https://make.fun/badge/best-curling-game-20261228-2125/CindryVic/curling-game/rank.svg)](https://make.fun/bounty/best-curling-game-20261228-2125/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-curling-game-20261228-2125)
+[![reward](https://make.fun/badge/best-curling-game-20261228-2125/CindryVic/curling-game/reward.svg)](https://make.fun/bounty/best-curling-game-20261228-2125?utm_source=github&utm_medium=readme&utm_campaign=best-curling-game-20261228-2125)
 [![license](https://img.shields.io/badge/license-MIT-c9a45c)](LICENSE)
-[![play](https://img.shields.io/badge/play-static%20files-2456a6)](#play)
 
 A complete curling game in plain static files, built for the
 [make.fun best curling game bounty](https://make.fun/c/best-curling-game-20261228-2125).
@@ -57,3 +58,4 @@ node --test tests/curling.test.mjs
 
 MIT licensed. Original teams, art and sound; any resemblance to a real rink
 is the ice talking.
+
