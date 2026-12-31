@@ -1,43 +1,31 @@
-// House & Hammer — sheet geometry, teams and tuning in one place.
-// The sheet is drawn left (hack) to right (house) on a 1280x720 canvas.
-export const W = 1280;
-export const H = 720;
-export const SHEET = { x: 56, y: 118, w: 1168, h: 512 };
-export const HACK = { x: 150, y: 374 };
-export const HOUSE = { x: 1024, y: 374, r12: 112, r8: 76, r4: 40, button: 15 };
-export const HOG_X = 786;          // far hog line: a stone must fully cross it
-export const TEE_X = HOUSE.x;
-export const BACK_X = 1168;        // back line
-export const STONE_R = 13;
-export const STONES_PER_END = 8;   // per team, alternating
-export const FRICTION = 54;        // px/s^2 of ice deceleration, unswept
-export const CURL_K = 7.2;         // lateral curl acceleration at draw weight
-export const SWEEP_FRICTION = 0.52;
-export const SWEEP_CURL = 0.42;
+// Sheet geometry and tuning for House & Hammer, in canvas pixels.
+// The sheet runs left (hack) to right (house), seen from above.
+export const VIEW = { width: 1280, height: 720 };
+export const SHEET = {
+  left: 70, right: 1210, top: 150, bottom: 610,
+  hackX: 150, hogNearX: 330, hogFarX: 930,
+  teeX: 1030, teeY: 380, houseOuter: 118,
+  backX: 1158, centreY: 380,
+};
+export const STONE_R = 17;
+export const STONES_PER_END = 8;
 export const TEAMS = [
-  { id: 0, name: 'CRIMSON', short: 'CRI', handle: '#d7263d', dark: '#8f1626', light: '#ff8fa3' },
-  { id: 1, name: 'AZURE', short: 'AZU', handle: '#1769c9', dark: '#0d3f7d', light: '#8fc7ff' },
+  { id: 0, name: 'Ember', short: 'EMB', color: '#e2483d', dark: '#8f231c', light: '#ffb3ab' },
+  { id: 1, name: 'Fjord', short: 'FJO', color: '#2f7fd0', dark: '#174a7d', light: '#a9d4ff' },
 ];
-export const DIFFICULTIES = {
-  club: { label: 'CLUB', angleErr: 0.011, weightErr: 0.045, sweepSkill: 0.35 },
-  pro: { label: 'PRO', angleErr: 0.009, weightErr: 0.035, sweepSkill: 0.65 },
-  world: { label: 'WORLD', angleErr: 0.003, weightErr: 0.014, sweepSkill: 0.9 },
+// Weight is a 0..100 dial; it maps to a launch speed in px/s.
+export const WEIGHT = { minSpeed: 210, maxSpeed: 640, draw: 51, guard: 38, takeout: 74 };
+export const ICE = {
+  friction: 104,         // px/s^2 rolling deceleration
+  sweptFriction: 84,     // while the brush is down in front of the stone
+  curlAccel: 9,          // lateral px/s^2 at full spin, grows as stone slows
+  sweptCurlFactor: 0.45, // sweeping straightens the line
+  restitution: 0.94,     // stone-on-stone bounciness
+  stopSpeed: 7,
 };
-// Weight presets: launch speed in px/s for each named shot.
-export const WEIGHTS = {
-  guard: { label: 'GUARD', speed: 284 },
-  draw: { label: 'DRAW', speed: 316 },
-  freeze: { label: 'FREEZE', speed: 324 },
-  takeout: { label: 'TAKEOUT', speed: 505 },
-  peel: { label: 'PEEL', speed: 575 },
-};
-export function distToButton(s) {
-  return Math.hypot(s.x - HOUSE.x, s.y - HOUSE.y);
-}
-export function inHouse(s) {
-  return distToButton(s) <= HOUSE.r12 + STONE_R;
-}
-export function inFreeGuardZone(s) {
-  return s.x > HOG_X && s.x < TEE_X && !inHouse(s) &&
-    s.y > SHEET.y + STONE_R && s.y < SHEET.y + SHEET.h - STONE_R;
-}
+export const MODES = [
+  { id: 'ai-easy', label: 'Vs AI · Club', aiSkill: 0.45 },
+  { id: 'ai-hard', label: 'Vs AI · Skip', aiSkill: 0.92 },
+  { id: '2p', label: '2 Players', aiSkill: 0 },
+];
+export const END_CHOICES = [1, 3, 5];

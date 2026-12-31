@@ -1,63 +1,73 @@
-// Synthesised rink sound: stone clack, brush scrub, crowd swell, whistle.
-// No audio files — everything is WebAudio, started on first input.
+// Generated sound only: granite clicks, brush hiss, a soft release.
+// No audio files, nothing loaded. Created lazily on first user gesture.
 let ctx = null;
 let muted = false;
-let brushGain = null;
+let brushNode = null;
 
-export function ensureAudio() {
-  if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
-  try {
-    ctx = new (window.AudioContext || window.webkitAudioContext)();
-    // Looping filtered noise = the brush on pebbled ice, gain follows sweeping.
-    const len = ctx.sampleRate * 1.2;
-    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
-    const src = ctx.createBufferSource();
-    src.buffer = buf; src.loop = true;
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'bandpass'; filter.frequency.value = 2600; filter.Q.value = 0.7;
-    brushGain = ctx.createGain(); brushGain.gain.value = 0;
-    src.connect(filter).connect(brushGain).connect(ctx.destination);
-    src.start();
-  } catch { ctx = null; }
-}
-export function setMuted(v) { muted = v; if (brushGain) brushGain.gain.value = 0; }
+export function setMuted(value) { muted = value; if (muted) stopBrush(); }
 export function isMuted() { return muted; }
-export function setBrush(on, intensity = 1) {
-  if (!ctx || !brushGain) return;
-  const target = on && !muted ? 0.05 * intensity : 0;
-  brushGain.gain.setTargetAtTime(target, ctx.currentTime, 0.06);
+
+function ensure() {
+  if (muted) return null;
+  if (!ctx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    ctx = new AC();
+  }
+  if (ctx.state === 'suspended') ctx.resume();
+  return ctx;
 }
-function tone(freq, dur, type, gain, slideTo) {
-  if (!ctx || muted) return;
-  const o = ctx.createOscillator(), g = ctx.createGain();
-  o.type = type; o.frequency.value = freq;
-  if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, ctx.currentTime + dur);
-  g.gain.setValueAtTime(gain, ctx.currentTime);
-  g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + dur);
-  o.connect(g).connect(ctx.destination);
-  o.start(); o.stop(ctx.currentTime + dur + 0.02);
+
+function tone(freq, dur, gain, type = 'sine') {
+  const ac = ensure(); if (!ac) return;
+  const osc = ac.createOscillator(), g = ac.createGain();
+  osc.type = type; osc.frequency.value = freq;
+  g.gain.setValueAtTime(gain, ac.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + dur);
+  osc.connect(g).connect(ac.destination);
+  osc.start(); osc.stop(ac.currentTime + dur);
 }
-export function clack(force) {
-  // Granite on granite: a bright tick with a low body thump.
-  const v = Math.min(1, force / 260);
-  tone(1900 + Math.random() * 500, 0.09, 'triangle', 0.16 * v, 900);
-  tone(210, 0.14, 'sine', 0.22 * v, 120);
-}
-export function release() { tone(320, 0.18, 'sine', 0.05, 180); }
-export function cheer(big) {
-  if (!ctx || muted) return;
-  const dur = big ? 1.6 : 0.8;
-  const len = ctx.sampleRate * dur;
-  const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-  const data = buf.getChannelData(0);
-  for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * Math.sin(Math.PI * i / len);
-  const src = ctx.createBufferSource(); src.buffer = buf;
-  const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 900; f.Q.value = 0.4;
-  const g = ctx.createGain(); g.gain.value = big ? 0.16 : 0.08;
-  src.connect(f).connect(g).connect(ctx.destination);
+
+function noise(dur, gain, filterFreq) {
+  const ac = ensure(); if (!ac) return;
+  const len = Math.max(1, Math.floor(ac.sampleRate * dur));
+  const buffer = ac.createBuffer(1, len, ac.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+  const src = ac.createBufferSource(); src.buffer = buffer;
+  const filter = ac.createBiquadFilter(); filter.type = 'bandpass'; filter.frequency.value = filterFreq;
+  const g = ac.createGain(); g.gain.value = gain;
+  src.connect(filter).connect(g).connect(ac.destination);
   src.start();
-  tone(660, 0.35, 'triangle', 0.05, 880);
 }
-export function whistle() { tone(2350, 0.32, 'square', 0.035, 2350); }
+
+// Granite on granite: pitch and volume follow impact strength.
+export function stoneClick(strength) {
+  const s = Math.min(1, strength / 320);
+  tone(620 + s * 700, 0.09, 0.05 + s * 0.16, 'triangle');
+  noise(0.05, 0.03 + s * 0.1, 2400);
+}
+
+export function releaseSound() { noise(0.35, 0.05, 700); }
+export function scoreChime() { tone(523, 0.18, 0.08); setTimeout(() => tone(784, 0.28, 0.08), 130); }
+
+// Looping brush hiss while sweeping.
+export function startBrush() {
+  const ac = ensure(); if (!ac || brushNode) return;
+  const len = ac.sampleRate;
+  const buffer = ac.createBuffer(1, len, ac.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+  const src = ac.createBufferSource(); src.buffer = buffer; src.loop = true;
+  const filter = ac.createBiquadFilter(); filter.type = 'highpass'; filter.frequency.value = 1600;
+  const g = ac.createGain(); g.gain.value = 0.035;
+  src.connect(filter).connect(g).connect(ac.destination);
+  src.start();
+  brushNode = { src, g };
+}
+
+export function stopBrush() {
+  if (!brushNode) return;
+  try { brushNode.src.stop(); } catch { /* already stopped */ }
+  brushNode = null;
+}
