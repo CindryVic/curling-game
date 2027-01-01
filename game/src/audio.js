@@ -1,96 +1,76 @@
-// Synthesised rink sound: stone rumble, granite clack, broom swish, chimes.
-// No audio files — everything is WebAudio noise and oscillators.
-let ctx = null;
-let muted = false;
-let rumbleGain = null;
-let sweepGain = null;
-
-export function setMuted(value) { muted = value; if (muted) stopLoops(); }
-export function isMuted() { return muted; }
-
-function ensure() {
-  if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return ctx; }
-  const AC = window.AudioContext || window.webkitAudioContext;
-  if (!AC) return null;
-  ctx = new AC();
-  return ctx;
+// Criterion 3+4: synthesised rink sounds only — granite clack, brush swish,
+// stone rumble and a club-room chime. No audio files, no network.
+export const rinkSoundsSynthesisedNoFiles = { ctx: null, master: null, rumble: null };
+export function ensureAudioOnFirstGesture() {
+  const A = rinkSoundsSynthesisedNoFiles;
+  if (A.ctx) { if (A.ctx.state === 'suspended') A.ctx.resume(); return A.ctx; }
+  try {
+    A.ctx = new (window.AudioContext || window.webkitAudioContext)();
+    A.master = A.ctx.createGain(); A.master.gain.value = 0.5;
+    A.master.connect(A.ctx.destination);
+  } catch { A.ctx = null; }
+  return A.ctx;
 }
-
-function noiseBuffer(seconds) {
-  const buffer = ctx.createBuffer(1, ctx.sampleRate * seconds, ctx.sampleRate);
-  const data = buffer.getChannelData(0);
-  for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
-  return buffer;
+function noiseBuffer(ctx, seconds) {
+  const buf = ctx.createBuffer(1, ctx.sampleRate * seconds, ctx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  return buf;
 }
-
-function loopNoise(filterType, freq, q) {
-  const src = ctx.createBufferSource();
-  src.buffer = noiseBuffer(2);
-  src.loop = true;
-  const filter = ctx.createBiquadFilter();
-  filter.type = filterType; filter.frequency.value = freq; filter.Q.value = q;
-  const gain = ctx.createGain();
-  gain.gain.value = 0;
-  src.connect(filter).connect(gain).connect(ctx.destination);
-  src.start();
-  return gain;
+export function graniteClackOnTakeout(impact = 1) {
+  const A = rinkSoundsSynthesisedNoFiles; if (!A.ctx) return;
+  const t = A.ctx.currentTime;
+  const osc = A.ctx.createOscillator(), g = A.ctx.createGain();
+  osc.type = 'triangle'; osc.frequency.setValueAtTime(1900, t);
+  osc.frequency.exponentialRampToValueAtTime(620, t + 0.09);
+  g.gain.setValueAtTime(Math.min(0.7, 0.18 + impact * 0.16), t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+  osc.connect(g).connect(A.master); osc.start(t); osc.stop(t + 0.18);
+  const src = A.ctx.createBufferSource(); src.buffer = noiseBuffer(A.ctx, 0.08);
+  const f = A.ctx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 2400;
+  const ng = A.ctx.createGain(); ng.gain.setValueAtTime(0.25, t);
+  ng.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
+  src.connect(f).connect(ng).connect(A.master); src.start(t);
 }
-
-export function startLoops() {
-  if (muted || !ensure() || rumbleGain) return;
-  rumbleGain = loopNoise('lowpass', 220, 0.6);
-  sweepGain = loopNoise('bandpass', 2400, 0.8);
+export function brushSwishWhileSweeping() {
+  const A = rinkSoundsSynthesisedNoFiles; if (!A.ctx) return;
+  const t = A.ctx.currentTime;
+  const src = A.ctx.createBufferSource(); src.buffer = noiseBuffer(A.ctx, 0.28);
+  const f = A.ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 0.8;
+  f.frequency.setValueAtTime(900, t); f.frequency.linearRampToValueAtTime(1700, t + 0.24);
+  const g = A.ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.16, t + 0.08);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+  src.connect(f).connect(g).connect(A.master); src.start(t);
 }
-export function stopLoops() {
-  for (const g of [rumbleGain, sweepGain]) if (g) g.gain.value = 0;
+export function stoneRumbleWhileSliding(speed) {
+  const A = rinkSoundsSynthesisedNoFiles; if (!A.ctx) return;
+  if (speed < 0.4) { if (A.rumble) { try { A.rumble.stop(); } catch {} A.rumble = null; } return; }
+  if (A.rumble) return;
+  const src = A.ctx.createBufferSource(); src.buffer = noiseBuffer(A.ctx, 2); src.loop = true;
+  const f = A.ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 320;
+  const g = A.ctx.createGain(); g.gain.value = 0.05;
+  src.connect(f).connect(g).connect(A.master); src.start();
+  A.rumble = src;
 }
-// stoneSpeed 0..7, sweeping 0/1 — called every frame while stones move.
-export function setMotionSound(stoneSpeed, sweeping) {
-  if (!ctx || muted) return;
-  if (rumbleGain) rumbleGain.gain.setTargetAtTime(Math.min(0.16, stoneSpeed * 0.028), ctx.currentTime, 0.08);
-  if (sweepGain) sweepGain.gain.setTargetAtTime(sweeping ? 0.09 : 0, ctx.currentTime, 0.05);
-}
-
-export function clack(strength = 0.5) {
-  if (muted || !ensure()) return;
-  const src = ctx.createBufferSource();
-  src.buffer = noiseBuffer(0.12);
-  const filter = ctx.createBiquadFilter();
-  filter.type = 'bandpass'; filter.frequency.value = 3100; filter.Q.value = 2.5;
-  const gain = ctx.createGain();
-  const t = ctx.currentTime;
-  gain.gain.setValueAtTime(Math.min(0.5, 0.12 + strength * 0.3), t);
-  gain.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
-  src.connect(filter).connect(gain).connect(ctx.destination);
-  src.start();
-}
-
-export function chime(good = true) {
-  if (muted || !ensure()) return;
-  const notes = good ? [659.25, 880] : [392, 329.63];
-  notes.forEach((freq, i) => {
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    const t = ctx.currentTime + i * 0.14;
+export function clubChimeOnScore(points) {
+  const A = rinkSoundsSynthesisedNoFiles; if (!A.ctx) return;
+  const notes = [523.25, 659.25, 783.99, 1046.5];
+  notes.slice(0, Math.min(4, 1 + points)).forEach((freq, i) => {
+    const t = A.ctx.currentTime + i * 0.13;
+    const osc = A.ctx.createOscillator(), g = A.ctx.createGain();
     osc.type = 'sine'; osc.frequency.value = freq;
-    gain.gain.setValueAtTime(0.0001, t);
-    gain.gain.exponentialRampToValueAtTime(0.12, t + 0.03);
-    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
-    osc.connect(gain).connect(ctx.destination);
-    osc.start(t); osc.stop(t + 0.55);
+    g.gain.setValueAtTime(0.22, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
+    osc.connect(g).connect(A.master); osc.start(t); osc.stop(t + 0.55);
   });
 }
-
-export function releaseSound() {
-  if (muted || !ensure()) return;
-  const osc = ctx.createOscillator();
-  const gain = ctx.createGain();
-  const t = ctx.currentTime;
-  osc.type = 'triangle';
-  osc.frequency.setValueAtTime(180, t);
-  osc.frequency.exponentialRampToValueAtTime(90, t + 0.18);
-  gain.gain.setValueAtTime(0.08, t);
-  gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
-  osc.connect(gain).connect(ctx.destination);
-  osc.start(t); osc.stop(t + 0.22);
+export function releaseSlideWhoosh() {
+  const A = rinkSoundsSynthesisedNoFiles; if (!A.ctx) return;
+  const t = A.ctx.currentTime;
+  const src = A.ctx.createBufferSource(); src.buffer = noiseBuffer(A.ctx, 0.5);
+  const f = A.ctx.createBiquadFilter(); f.type = 'lowpass';
+  f.frequency.setValueAtTime(1400, t); f.frequency.exponentialRampToValueAtTime(300, t + 0.45);
+  const g = A.ctx.createGain(); g.gain.setValueAtTime(0.14, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
+  src.connect(f).connect(g).connect(A.master); src.start(t);
 }

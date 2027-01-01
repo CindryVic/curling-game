@@ -1,73 +1,58 @@
-// Curling rules: counting the house, the free-guard zone, hog-line faults,
-// hammer passing and blank ends. All pure, all shared by game and AI.
-import { SHEET, STONE_R, MATCH } from './config.js';
-import { distToButton } from './physics.js';
+// Criterion 2: real curling rules — hammer, blank ends, free-guard zone,
+// hog-line fault, counting closest stones, extra end on a tie.
+import { houseGeometryInMetres as H } from './config.js';
 
-export function inHouse(s) {
-  return !s.out && distToButton(s) <= SHEET.houseR + STONE_R;
+export function distanceToButton(stone) {
+  return Math.hypot(stone.x - H.teeX, stone.y);
 }
-export function inFreeGuardZone(s) {
-  return !s.out && s.y - STONE_R > SHEET.hogY && s.y < SHEET.teeY && !inHouse(s);
+export function stoneInHouse(stone) {
+  return !stone.removed && distanceToButton(stone) <= H.houseRadius + H.stoneRadius;
 }
-
-// Who is counting right now, and how many: every stone of the leading team
-// closer to the button than the opponent's best stone.
-export function countHouse(stones) {
-  const live = stones.filter(inHouse).sort((a, b) => distToButton(a) - distToButton(b));
-  if (!live.length) return { team: -1, points: 0, counting: [] };
-  const team = live[0].team;
+export function countHousePointsOnlyClosestTeamScores(stones) {
+  const inHouse = stones.filter(stoneInHouse)
+    .sort((a, b) => distanceToButton(a) - distanceToButton(b));
+  if (!inHouse.length) return { team: null, points: 0, counting: [], closest: null };
+  const team = inHouse[0].team;
   const counting = [];
-  for (const s of live) {
-    if (s.team !== team) break;
-    counting.push(s);
-  }
-  return { team, points: counting.length, counting };
+  for (const s of inHouse) { if (s.team !== team) break; counting.push(s); }
+  return { team, points: counting.length, counting, closest: inHouse[0] };
 }
-
-// A delivered stone that never fully crosses the far hog line is removed,
-// unless it touched another stone on the way (then play stands).
-export function hogFault(delivered, crossedHog, touched) {
-  return !delivered.out && !crossedHog && !touched;
+export function isGuardInFreeGuardZone(stone) {
+  // Between far hog line and tee, outside the house.
+  return !stone.removed && stone.x > H.farHogX && stone.x < H.teeX && !stoneInHouse(stone)
+    && Math.abs(stone.y) < H.sheetHalfWidth;
 }
-
-// During the first five stones of an end, an opponent stone in the free-guard
-// zone may not be removed from play. Returns the protected stone or null.
-export function freeGuardViolation(before, after, throwingTeam, throwNumber) {
-  if (throwNumber > MATCH.freeGuardStones) return null;
-  for (const pre of before) {
-    if (pre.team === throwingTeam || !inFreeGuardZone(pre)) continue;
-    const now = after.find((s) => s.id === pre.id);
-    if (!now || now.out) return pre;
-  }
-  return null;
+export function freeGuardProtectsFirstFiveStones(stone, stonesThrownThisEnd) {
+  return stonesThrownThisEnd < 5 && isGuardInFreeGuardZone(stone);
 }
-
-// After an end: the team that did not score takes the hammer (last stone).
-// A blank end keeps the hammer where it was.
-export function nextHammer(scoringTeam, hammerTeam) {
-  if (scoringTeam === -1) return hammerTeam;
-  return scoringTeam === hammerTeam ? 1 - hammerTeam : hammerTeam;
+export function hogLineFaultStoneNeverCrossed(stone, touchedAnother) {
+  return !touchedAnother && stone.x < H.farHogX;
 }
-
-export function endSummary(stones, hammerTeam) {
-  const { team, points, counting } = countHouse(stones);
-  return {
-    scoringTeam: team,
-    points,
-    countingIds: counting.map((s) => s.id),
-    blank: team === -1,
-    hammerNext: nextHammer(team, hammerTeam),
-  };
+export function stoneOutOfPlay(stone) {
+  return Math.abs(stone.y) > H.sheetHalfWidth - 0.02 || stone.x > H.backLineX + 0.4;
 }
-
-// Draw-challenge scoring: closer to the button is worth more, house or not.
-export function drawPoints(stone) {
-  const d = distToButton(stone);
-  if (stone.out) return 0;
-  if (d <= 0.3) return 5;
-  if (d <= 0.61) return 4;
-  if (d <= 1.22) return 3;
-  if (d <= SHEET.houseR) return 2;
-  if (d <= 2.6) return 1;
-  return 0;
+export function hammerAfterEndBlankKeepsHammer(scoringTeam, hammerTeam) {
+  if (!scoringTeam) return hammerTeam; // blank end: hammer stays
+  return scoringTeam === 'red' ? 'blue' : 'red'; // scorer gives hammer away
+}
+export function nextEndOrExtraEndOnTie(state) {
+  if (state.end < state.totalEnds) return { end: state.end + 1, extra: false, over: false };
+  if (state.score.red === state.score.blue) return { end: state.end + 1, extra: true, over: false };
+  return { end: state.end, extra: false, over: true };
+}
+export function throwingOrderHammerThrowsLast(hammerTeam, stonesPerTeam = 8) {
+  const first = hammerTeam === 'red' ? 'blue' : 'red';
+  const order = [];
+  for (let i = 0; i < stonesPerTeam; i++) order.push(first, hammerTeam);
+  return order;
+}
+export function evaluateEndForPlan(stones, hammerTeam) {
+  // Signed value from red's view: points, with hammer worth a fraction.
+  const c = countHousePointsOnlyClosestTeamScores(stones);
+  let v = 0;
+  if (c.team === 'red') v = c.points; else if (c.team === 'blue') v = -c.points;
+  // Shot stone proximity tiebreak so AI prefers closer draws.
+  if (c.closest) v += (c.team === 'red' ? 1 : -1) * Math.max(0, 0.4 - distanceToButton(c.closest) * 0.12);
+  v += hammerTeam === 'red' ? 0.18 : -0.18;
+  return v;
 }

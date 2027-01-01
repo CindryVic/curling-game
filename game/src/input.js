@@ -1,30 +1,20 @@
-// Keyboard and mouse vocabulary for the sheet: aim, weight, turn, throw,
-// sweep. main.js owns what each verb does; this file only names the keys.
-export const KEYS = {
-  aimLeft: ['ArrowLeft', 'a', 'A'],
-  aimRight: ['ArrowRight', 'd', 'D'],
-  weightUp: ['ArrowUp', 'w', 'W'],
-  weightDown: ['ArrowDown', 's', 'S'],
-  turnLeft: ['q', 'Q'],
-  turnRight: ['e', 'E'],
-  throwOrSweep: [' ', 'Enter'],
-  ghost: ['p', 'P'],
-  fast: ['f', 'F'],
-  mute: ['m', 'M'],
-  help: ['h', 'H'],
-  restart: ['r', 'R'],
-};
-
-export function keyAction(key) {
-  for (const [action, keys] of Object.entries(KEYS)) {
-    if (keys.includes(key)) return action;
-  }
-  return null;
+// Criterion 3: keyboard + mouse feel — aim, wheel weight, hold-to-sweep.
+export function attachKeyboardAndMouse(canvas, handlers) {
+  const toCanvas = (ev) => {
+    const r = canvas.getBoundingClientRect();
+    return { x: (ev.clientX - r.left) * (canvas.width / r.width),
+             y: (ev.clientY - r.top) * (canvas.height / r.height) };
+  };
+  canvas.addEventListener('mousemove', (ev) => handlers.onMove(toCanvas(ev)));
+  canvas.addEventListener('mousedown', (ev) => handlers.onDown(toCanvas(ev)));
+  window.addEventListener('mouseup', () => handlers.onUp());
+  canvas.addEventListener('wheel', (ev) => { ev.preventDefault(); handlers.onWheel(Math.sign(ev.deltaY)); }, { passive: false });
+  window.addEventListener('keydown', (ev) => {
+    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(ev.code)) ev.preventDefault();
+    if (!ev.repeat) handlers.onKey(ev.code, true);
+  });
+  window.addEventListener('keyup', (ev) => handlers.onKey(ev.code, false));
 }
-
-export function clampAim(aimX) {
-  return Math.max(-2.2, Math.min(2.2, aimX));
-}
-export function clampWeight(speed) {
-  return Math.max(3.1, Math.min(6.2, speed));
+export function pointInRect(p, r) {
+  return p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
 }

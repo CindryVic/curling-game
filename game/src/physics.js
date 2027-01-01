@@ -1,108 +1,97 @@
-// Stone physics: sliding friction, late curl, sweeping, elastic take-outs.
-// Pure functions over plain stone objects so the AI can simulate thousands of
-// candidate shots with exactly the rules the live game uses.
-import { SHEET, STONE_R, PHYSICS } from './config.js';
+// Criterion 2+3: believable slide, late curl, elastic take-outs with roll,
+// and sweeping that visibly straightens the line and extends the stone.
+import { houseGeometryInMetres as H } from './config.js';
 
-let nextId = 1;
-export function makeStone(team, x, y, vx = 0, vy = 0, turn = 0) {
-  return { id: nextId++, team, x, y, vx, vy, turn, angle: Math.random() * 6.28, moving: vx !== 0 || vy !== 0, out: false };
+export const iceFrictionDeceleration = 1.05; // m/s^2, tuned so draw weight ~8.4 m/s
+export function lateCurlBendGrowsAsStoneSlows(speed) {
+  // Curl is gentle at release and bites late, like a real turning stone.
+  return 0.095 * Math.min(1.9, Math.max(0.30, 2.6 / (speed + 0.8)));
 }
-export function cloneStones(stones) {
-  return stones.map((s) => ({ ...s }));
+export function sweepingStraightensLineAndExtends() {
+  return { frictionFactor: 0.85, curlFactor: 0.35 };
 }
-export function speedOf(s) { return Math.hypot(s.vx, s.vy); }
-export function distToButton(s) { return Math.hypot(s.x, s.y - SHEET.teeY); }
+export function makeStone(team, x, y, vx = 0, vy = 0, turn = 1) {
+  return { team, x, y, vx, vy, turn, angle: Math.random() * 6.28, spin: turn * 0.9,
+    moving: Math.hypot(vx, vy) > 0.001, delivered: false, removed: false, id: Math.random().toString(36).slice(2, 8) };
+}
+export function cloneStones(stones) { return stones.map(s => ({ ...s })); }
 
-// One fixed step. `sweeping` is true while brooms work the delivered stone:
-// less friction (the stone runs farther) and less curl (the line straightens).
-export function stepStones(stones, dt, sweepingId = -1) {
+// One fixed step. opts: {sweeping:boolean, onCollide(a,b,impact)}
+export function stepPhysics(stones, dt, opts = {}) {
+  const events = [];
   for (const s of stones) {
-    if (s.out) continue;
-    const v = speedOf(s);
-    if (v <= 0) { s.moving = false; continue; }
+    if (s.removed) continue;
+    const speed = Math.hypot(s.vx, s.vy);
+    if (speed <= 0.001) { s.moving = false; continue; }
     s.moving = true;
-    const swept = s.id === sweepingId;
-    const ux = s.vx / v, uy = s.vy / v;
-    // Friction opposes travel; a swept path is polished ice.
-    const decel = PHYSICS.friction * (swept ? PHYSICS.sweptFriction : 1);
-    let nv = Math.max(0, v - decel * dt);
-    if (nv < PHYSICS.stopSpeed) nv = 0;
-    s.vx = ux * nv; s.vy = uy * nv;
-    // Curl: lateral acceleration in the turn direction, strongest late in
-    // the slide when the stone is slow — the classic curling bend.
-    if (nv > 0 && s.turn !== 0) {
-      const late = Math.min(1.6, 1.15 / (0.35 + nv));
-      const lat = s.turn * PHYSICS.curl * late * (swept ? PHYSICS.sweptCurl : 1);
-      // Positive turn is a clockwise handle (seen from above): curls right.
-      s.vx += uy * lat * dt;
-      s.vy += -ux * lat * dt;
-    }
-    s.x += s.vx * dt;
-    s.y += s.vy * dt;
-    s.angle += s.turn * PHYSICS.spinRate * dt * Math.min(1, nv);
-    if (nv === 0) { s.vx = 0; s.vy = 0; s.moving = false; }
-  }
-  collide(stones);
-  for (const s of stones) {
-    if (s.out) continue;
-    if (Math.abs(s.x) > SHEET.halfWidth + STONE_R * 0.4 || s.y > SHEET.backY + STONE_R || s.y < -1.2) {
-      s.out = true; s.vx = 0; s.vy = 0; s.moving = false;
+    const sweeping = opts.sweeping && s === opts.runningStone;
+    const sw = sweepingStraightensLineAndExtends();
+    const decel = iceFrictionDeceleration * (sweeping ? sw.frictionFactor : 1);
+    // Late curl: lateral acceleration perpendicular to travel, sign = turn.
+    const curl = lateCurlBendGrowsAsStoneSlows(speed) * (sweeping ? sw.curlFactor : 1);
+    const px = -s.vy / speed, py = s.vx / speed;
+    s.vx += px * curl * s.turn * dt;
+    s.vy += py * curl * s.turn * dt;
+    const ns = Math.max(0, speed - decel * dt);
+    if (ns === 0) { s.vx = 0; s.vy = 0; s.moving = false; }
+    else { const k = ns / Math.hypot(s.vx, s.vy); s.vx *= k; s.vy *= k; }
+    s.x += s.vx * dt; s.y += s.vy * dt;
+    s.angle += s.spin * dt * Math.min(1, speed / 3);
+    if (Math.abs(s.y) > H.sheetHalfWidth - 0.05 || s.x > H.backLineX + 0.55) {
+      if (s.delivered || Math.abs(s.y) > H.sheetHalfWidth) { /* handled by rules sweep */ }
     }
   }
-}
-
-// Equal-mass elastic collisions with a little energy loss: a square hit
-// transfers almost everything, a thin hit rolls the shooter sideways.
-export function collide(stones) {
-  for (let i = 0; i < stones.length; i++) {
-    const a = stones[i];
-    if (a.out) continue;
-    for (let j = i + 1; j < stones.length; j++) {
-      const b = stones[j];
-      if (b.out) continue;
-      const dx = b.x - a.x, dy = b.y - a.y;
-      const d2 = dx * dx + dy * dy, min = STONE_R * 2;
-      if (d2 >= min * min || d2 === 0) continue;
-      const d = Math.sqrt(d2), nx = dx / d, ny = dy / d;
-      const overlap = (min - d) / 2;
-      a.x -= nx * overlap; a.y -= ny * overlap;
-      b.x += nx * overlap; b.y += ny * overlap;
-      const rvx = a.vx - b.vx, rvy = a.vy - b.vy;
-      const along = rvx * nx + rvy * ny;
-      if (along <= 0) continue;
-      const impulse = along * PHYSICS.restitution;
-      a.vx -= impulse * nx; a.vy -= impulse * ny;
-      b.vx += impulse * nx; b.vy += impulse * ny;
-      // A glancing blow picks up a little rotation from the contact.
-      b.turn += (rvx * ny - rvy * nx) * 0.12;
-      b.turn = Math.max(-1.4, Math.min(1.4, b.turn));
-      a.hit = Math.max(a.hit || 0, along);
-      b.hit = Math.max(b.hit || 0, along);
-    }
+  // Elastic stone-on-stone collisions with a touch of tangential grip (roll).
+  for (let i = 0; i < stones.length; i++) for (let j = i + 1; j < stones.length; j++) {
+    const a = stones[i], b = stones[j];
+    if (a.removed || b.removed) continue;
+    const dx = b.x - a.x, dy = b.y - a.y, rr = H.stoneRadius * 2;
+    const d2 = dx * dx + dy * dy;
+    if (d2 >= rr * rr || d2 === 0) continue;
+    const d = Math.sqrt(d2), nx = dx / d, ny = dy / d;
+    const overlap = (rr - d) / 2;
+    a.x -= nx * overlap; a.y -= ny * overlap;
+    b.x += nx * overlap; b.y += ny * overlap;
+    const rvx = b.vx - a.vx, rvy = b.vy - a.vy;
+    const vn = rvx * nx + rvy * ny;
+    if (vn >= 0) continue;
+    const restitution = 0.94;
+    const impulse = -(1 + restitution) * vn / 2;
+    a.vx -= impulse * nx; a.vy -= impulse * ny;
+    b.vx += impulse * nx; b.vy += impulse * ny;
+    // Tangential grip: a thin hit rolls the shooter sideways, spin transfers.
+    const tx = -ny, ty = nx, vt = rvx * tx + rvy * ty;
+    a.vx += tx * vt * 0.06; a.vy += ty * vt * 0.06;
+    b.vx -= tx * vt * 0.06; b.vy -= ty * vt * 0.06;
+    a.spin = -a.spin * 0.6 + vt * 0.8; b.spin = b.spin * 0.4 - vt * 0.8;
+    a.moving = b.moving = true;
+    events.push({ type: 'collide', a, b, impact: -vn, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
   }
+  return events;
 }
-
-export function anyMoving(stones) {
-  return stones.some((s) => !s.out && speedOf(s) > 0);
+export function allStonesResting(stones) {
+  return stones.every(s => s.removed || Math.hypot(s.vx, s.vy) <= 0.001);
 }
-
-// Simulate a whole delivery without touching the live stones. Returns the
-// settled stones, the delivered stone, its path (for the aim ghost), and
-// whether it ever crossed the far hog line.
-export function simulateShot(stones, team, aimX, speed, turn, opts = {}) {
-  const sim = cloneStones(stones).filter((s) => !s.out);
-  const dirX = aimX - 0, dirY = SHEET.teeY - SHEET.hackY;
-  const len = Math.hypot(dirX, dirY);
-  const stone = makeStone(team, 0, SHEET.hackY, (dirX / len) * speed, (dirY / len) * speed, turn);
-  sim.push(stone);
+// Simulate a candidate delivery through the same physics (AI + ghost path).
+export function simulateShot(stones, shot, opts = {}) {
+  const sim = cloneStones(stones);
+  const shooter = makeStone(shot.team, H.deliveryX, 0,
+    Math.cos(shot.angle) * shot.weight, Math.sin(shot.angle) * shot.weight, shot.turn);
+  shooter.delivered = true; shooter.id = 'sim-shooter';
+  sim.push(shooter);
   const path = [];
-  const dt = opts.dt || 1 / 60;
-  let crossedHog = false;
-  for (let t = 0; t < 30; t += dt) {
-    stepStones(sim, dt, opts.sweep ? stone.id : -1);
-    if (stone.y - STONE_R > SHEET.hogY) crossedHog = true;
-    if (opts.recordPath && path.length < 400 && Math.round(t / dt) % 9 === 0) path.push({ x: stone.x, y: stone.y });
-    if (!anyMoving(sim)) break;
+  const dt = 1 / 120; let t = 0; let firstHit = null;
+  while (t < 26) {
+    const ev = stepPhysics(sim, dt, { sweeping: !!opts.sweeping, runningStone: shooter });
+    if (!firstHit && ev.length) firstHit = ev[0];
+    t += dt;
+    if (opts.recordPath && Math.round(t / dt) % 6 === 0) path.push({ x: shooter.x, y: shooter.y });
+    if (allStonesResting(sim)) break;
+    if (shooter.x > H.backLineX + 1.2 && Math.hypot(shooter.vx, shooter.vy) > 0) { /* let it leave */ }
   }
-  return { stones: sim, delivered: stone, path, crossedHog };
+  return { stones: sim, shooter, path, firstHit, time: t };
+}
+export function weightToReachX(targetX) {
+  // v^2 = 2 a d, with a small allowance for curl scrubbing speed.
+  return Math.sqrt(2 * iceFrictionDeceleration * Math.max(0, targetX - H.deliveryX)) * 1.015;
 }

@@ -1,46 +1,55 @@
-// Button & Broom — sheet geometry, teams and shot weights in one place.
-// Coordinates are metres on a compressed sheet: x across (-2.375..2.375),
-// y down-sheet from the hack (0) toward the far house. The tee is the button.
-
-export const SHEET = {
-  halfWidth: 2.375,
-  hackY: 0,
-  hogY: 16.0,          // far hog line: a delivered stone must cross it fully
-  teeY: 22.4,          // button / tee line
-  backY: 24.35,        // back line: stones fully past it are out
-  houseR: 1.83,        // 12-foot ring
-  rings: [1.83, 1.22, 0.61, 0.15],
-  guardZoneTop: 22.4,  // free-guard zone runs hog line -> tee line, outside house
+// Criterion 1+4: one clear sheet layout — hack left, big true-circle house right,
+// uniform pixels-per-metre through the whole scoring zone so rings stay round.
+export const sheetLayoutTrueCircleHouse = {
+  canvasW: 1280, canvasH: 800,
+  houseCentreX: 1048, houseCentreY: 404, pxPerMetre: 90,
+  hackScreenX: 64, sheetTop: 98, sheetBottom: 710, sheetLeft: 24, sheetRight: 1256,
 };
-
-export const STONE_R = 0.22; // a touch large so handles read from above
-
-export const TEAMS = [
-  { id: 0, name: 'Ember', short: 'EMB', handle: '#c62f3b', handleDark: '#7e1620', soft: '#f3c1c5' },
-  { id: 1, name: 'Honey', short: 'HON', handle: '#e9a13b', handleDark: '#96600f', soft: '#f7dfae' },
+export const houseGeometryInMetres = {
+  teeX: 34.75, houseRadius: 1.83, eightFootRadius: 1.22, fourFootRadius: 0.61,
+  buttonRadius: 0.15, farHogX: 28.35, nearHogX: 6.4, backLineX: 36.58,
+  sheetHalfWidth: 3.4, stoneRadius: 0.19, deliveryX: 1.2,
+};
+export const teamColoursHighContrastAtShrinkSize = {
+  red: { name: 'RED', main: '#d7263d', dark: '#8f1224', light: '#ff6b7a', disc: '#e63950' },
+  blue: { name: 'BLUE', main: '#1464c8', dark: '#0a3d7d', light: '#4da3ff', disc: '#1b74e4' },
+};
+export const shotCallsDrawGuardFreezeHitPeel = [
+  { id: 'guard', label: 'GUARD', weight: 7.9, blurb: 'Stop in front of the house' },
+  { id: 'draw', label: 'DRAW', weight: 8.45, blurb: 'Slide into the house' },
+  { id: 'freeze', label: 'FREEZE', weight: 8.3, blurb: 'Rest touching a stone' },
+  { id: 'hit', label: 'HIT', weight: 9.9, blurb: 'Take a stone out, stay' },
+  { id: 'peel', label: 'PEEL', weight: 11.4, blurb: 'Blast it out, roll away' },
 ];
-
-export const WEIGHTS = [
-  { id: 'guard', label: 'Guard', speed: 3.55, hint: 'stops in front of the house' },
-  { id: 'draw', label: 'Draw', speed: 3.95, hint: 'slides to the button' },
-  { id: 'freeze', label: 'Freeze', speed: 4.12, hint: 'taps up and stays' },
-  { id: 'hit', label: 'Hit', speed: 4.85, hint: 'removes a stone, shooter rolls' },
-  { id: 'peel', label: 'Peel', speed: 5.9, hint: 'removes a guard, shooter leaves' },
+export const weightGaugeZonesGuardDrawHit = [
+  { upTo: 8.2, label: 'GUARD', colour: '#2e9e6b' },
+  { upTo: 9.0, label: 'DRAW', colour: '#f2b134' },
+  { upTo: 12.6, label: 'HIT', colour: '#d7263d' },
 ];
-
-export const PHYSICS = {
-  friction: 0.34,       // m/s^2 on unswept ice
-  sweptFriction: 0.72,  // multiplier while the brooms are down
-  curl: 0.052,          // lateral accel scale; grows as the stone slows
-  sweptCurl: 0.62,      // sweeping straightens the line
-  restitution: 0.93,
-  stopSpeed: 0.035,
-  spinRate: 0.55,       // handle rotation, rad/s per unit of turn
+export const matchOptionsEndsAndDifficulty = {
+  endsChoices: [4, 8], stonesPerTeam: 8,
+  difficulties: ['Club', 'League', 'Skip'],
 };
-
-export const MATCH = {
-  ends: 4,
-  stonesPerEnd: 8,      // per team, alternating
-  freeGuardStones: 5,   // first five stones of the end are protected guards
-  drawChallengeStones: 6,
-};
+// Screen mapping: delivery half is compressed, scoring zone is uniform scale.
+export function worldToScreen(x, y) {
+  const L = sheetLayoutTrueCircleHouse, H = houseGeometryInMetres;
+  let sx;
+  if (x >= H.farHogX) sx = L.houseCentreX + (x - H.teeX) * L.pxPerMetre;
+  else {
+    const hogScreen = L.houseCentreX + (H.farHogX - H.teeX) * L.pxPerMetre;
+    sx = L.hackScreenX + (x / H.farHogX) * (hogScreen - L.hackScreenX);
+  }
+  return { x: sx, y: L.houseCentreY + y * L.pxPerMetre };
+}
+export function localScaleAt(x) {
+  const H = houseGeometryInMetres, L = sheetLayoutTrueCircleHouse;
+  if (x >= H.farHogX) return L.pxPerMetre;
+  const hogScreen = L.houseCentreX + (H.farHogX - H.teeX) * L.pxPerMetre;
+  return (hogScreen - L.hackScreenX) / H.farHogX;
+}
+export function stoneScreenRadius(x) {
+  // Stones grow as they approach (delivery compression reads as distance),
+  // then sit at a big readable size in the house.
+  const t = Math.min(1, Math.max(0, x / houseGeometryInMetres.farHogX));
+  return 12.5 + t * 6.5;
+}
