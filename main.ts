@@ -1,42 +1,23 @@
-// Button & Broom hand-in (Node 22, standard library only).
-// Copies game/ and screenshots/ beside this file into the output directory
-// (/output in the grader, MAKEFUN_OUTPUT_DIR elsewhere) and writes
-// dossier.json with the kit's buildDossier. Runs in well under a second and
-// exits; it never serves, waits, or touches the network.
-
-import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+// Granite & Broom hand-in: copy game/ + screenshots/ to the output directory
+// and write dossier.json with the kit's buildDossier, byte for byte.
+import { cpSync, mkdirSync, writeFileSync, rmSync, existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildDossier, DossierError, type DossierCaps } from './vendor/makefun-game.ts';
+import { buildDossier } from './vendor/makefun-game.ts';
 
-const here = fileURLToPath(new URL('.', import.meta.url));
-const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+const repoRoot = dirname(fileURLToPath(import.meta.url));
+const outputDir = process.env.MAKEFUN_OUTPUT_DIR || '/output';
 
-mkdirSync(out, { recursive: true });
-cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
-mkdirSync(join(out, 'screenshots'), { recursive: true });
-if (existsSync(join(here, 'screenshots'))) {
-  cpSync(join(here, 'screenshots'), join(out, 'screenshots'), { recursive: true });
+function copyTreeIntoOutput(name: string): void {
+  const from = join(repoRoot, name);
+  const to = join(outputDir, name);
+  if (existsSync(to)) rmSync(to, { recursive: true, force: true });
+  cpSync(from, to, { recursive: true });
 }
 
-// The scorer's caps for this bounty: dossier text, screenshot count/size,
-// and the game tree's file/byte/path limits.
-const caps: DossierCaps = {
-  text_max_bytes: 163840,
-  screenshots: { max: 4, max_bytes: 262144 },
-  game_max_files: 993,
-  game_max_bytes: 50331648,
-  game_path_max_bytes: 1000,
-};
-
-try {
-  writeFileSync(join(out, 'dossier.json'), buildDossier(out, caps));
-  console.log('Button & Broom: game/, screenshots/ and dossier.json written to', out);
-} catch (err) {
-  if (err instanceof DossierError) {
-    console.error('Button & Broom: dossier refused:', err.message);
-    process.exitCode = 1;
-  } else {
-    throw err;
-  }
-}
+mkdirSync(outputDir, { recursive: true });
+copyTreeIntoOutput('game');
+copyTreeIntoOutput('screenshots');
+const dossier = buildDossier(outputDir, { text_max_bytes: 163840 });
+writeFileSync(join(outputDir, 'dossier.json'), dossier);
+console.log(`Granite & Broom: game + screenshots copied, dossier ${dossier.length} bytes -> ${outputDir}`);

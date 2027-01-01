@@ -1,1 +1,1 @@
-[{"name":"1-cover.jpg","query":"?shot=cover"},{"name":"2-aim.jpg","query":"?shot=aim"},{"name":"3-sweep.jpg","query":"?shot=sweep"},{"name":"4-end.jpg","query":"?shot=end"}]
+{"screenshots":[{"file":"screenshots/1-cover.jpg","height":800,"url":"game/index.html?shot=cover","width":1280},{"file":"screenshots/2-aim.jpg","height":800,"url":"game/index.html?shot=aim","width":1280},{"file":"screenshots/3-sweep.jpg","height":800,"url":"game/index.html?shot=sweep","width":1280},{"file":"screenshots/4-end.jpg","height":800,"url":"game/index.html?shot=end","width":1280}]}
