@@ -1,63 +1,64 @@
-// Physics, rules and AI checks: run with `node --test tests/`.
-import test from 'node:test';
+// Unit tests: weight, curl+sweep, take-out, counting, free guard+hammer, AI legality.
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { simulateShot, makeStone } from '../game/src/physics.js';
-import { countHouse, freeGuardViolation, nextHammer, drawPoints } from '../game/src/rules.js';
-import { chooseShot } from '../game/src/ai.js';
-import { SHEET } from '../game/src/config.js';
+import { simulateShot, makeStone, weightToReachX } from '../game/src/physics.js';
+import { countHousePointsOnlyClosestTeamScores, freeGuardProtectsFirstFiveStones,
+  hammerAfterEndBlankKeepsHammer, hogLineFaultStoneNeverCrossed } from '../game/src/rules.js';
+import { aiSearchesTakeoutsAndDraws } from '../game/src/ai.js';
 
-test('draw weight stops in the house, guard weight in front of it', () => {
-  const draw = simulateShot([], 0, 0, 3.95, 0);
-  assert.ok(Math.abs(draw.delivered.y - SHEET.teeY) < 0.8, `draw y=${draw.delivered.y}`);
-  const guard = simulateShot([], 0, 0, 3.55, 0);
-  assert.ok(guard.delivered.y > SHEET.hogY && guard.delivered.y < SHEET.teeY - SHEET.houseR);
+test('draw weight reaches the house, guard weight stops short', () => {
+  const draw = simulateShot([], { team: 'red', angle: -0.02, weight: 8.45, turn: 1 });
+  assert.ok(draw.shooter.x > 33.4 && draw.shooter.x < 36.4, `draw x=${draw.shooter.x}`);
+  const guard = simulateShot([], { team: 'red', angle: -0.02, weight: 7.9, turn: 1 });
+  assert.ok(guard.shooter.x > 28.6 && guard.shooter.x < 32.6, `guard x=${guard.shooter.x}`);
+  assert.ok(Math.abs(weightToReachX(34.75) - 8.45) < 0.25);
 });
-
-test('turn curls the stone, sweeping carries it farther and straighter', () => {
-  const right = simulateShot([], 0, 0, 3.95, 1);
-  const left = simulateShot([], 0, 0, 3.95, -1);
-  assert.ok(right.delivered.x > 0.4 && left.delivered.x < -0.4);
-  const plain = simulateShot([], 0, 0, 3.8, 1);
-  const swept = simulateShot([], 0, 0, 3.8, 1, { sweep: true });
-  assert.ok(swept.delivered.y > plain.delivered.y + 0.5);
-  assert.ok(Math.abs(swept.delivered.x) < Math.abs(plain.delivered.x) + 0.35);
+test('late curl bends the stone and sweeping straightens + extends', () => {
+  const plain = simulateShot([], { team: 'red', angle: 0, weight: 8.45, turn: 1 });
+  assert.ok(plain.shooter.y > 0.45, `curl y=${plain.shooter.y}`);
+  const swept = simulateShot([], { team: 'red', angle: 0, weight: 8.45, turn: 1 }, { sweeping: true });
+  assert.ok(swept.shooter.y < plain.shooter.y, 'sweeping reduces curl');
+  assert.ok(swept.shooter.x > plain.shooter.x, 'sweeping extends distance');
+  const otherTurn = simulateShot([], { team: 'red', angle: 0, weight: 8.45, turn: -1 });
+  assert.ok(otherTurn.shooter.y < -0.45, 'opposite turn curls the other way');
 });
-
-test('a square hit removes the target stone from the house', () => {
-  const target = makeStone(1, 0, SHEET.teeY);
-  const sim = simulateShot([target], 0, 0, 5.2, 0);
-  const moved = sim.stones.find((s) => s.id === target.id);
-  assert.ok(moved.out || Math.abs(moved.y - SHEET.teeY) > 1.5);
+test('square hit takes the target out and shooter stays near', () => {
+  const target = makeStone('blue', 34.75, 0);
+  const hit = simulateShot([target], { team: 'red', angle: -0.007, weight: 9.9, turn: 1 });
+  const moved = hit.stones[0];
+  assert.ok(Math.hypot(moved.x - 34.75, moved.y) > 1.6, `target moved to ${moved.x},${moved.y}`);
+  assert.ok(Math.hypot(hit.shooter.x - 34.75, hit.shooter.y) < 2.2, 'shooter stays in play');
 });
-
-test('counting: only stones beating the opponent best score', () => {
-  const stones = [
-    makeStone(0, 0.1, SHEET.teeY),
-    makeStone(0, -0.5, SHEET.teeY + 0.3),
-    makeStone(1, 0.9, SHEET.teeY),
-    makeStone(1, 0, 19.2), // guard, not in house
-  ];
-  const { team, points } = countHouse(stones);
-  assert.equal(team, 0);
-  assert.equal(points, 2);
+test('counting: only closest team scores, consecutive stones', () => {
+  const stones = [makeStone('red', 34.6, 0.1), makeStone('red', 35.2, -0.4),
+    makeStone('blue', 35.8, 0.5), makeStone('blue', 31.5, 0)];
+  const c = countHousePointsOnlyClosestTeamScores(stones);
+  assert.equal(c.team, 'red'); assert.equal(c.points, 2); assert.equal(c.counting.length, 2);
+  const blank = countHousePointsOnlyClosestTeamScores([makeStone('red', 31.5, 0)]);
+  assert.equal(blank.team, null); assert.equal(blank.points, 0);
 });
-
-test('free guard: protected early, removable later; hammer passes to loser', () => {
-  const guard = makeStone(1, 0, 19.2);
-  const after = [{ ...guard, out: true }];
-  assert.ok(freeGuardViolation([guard], after, 0, 3));
-  assert.equal(freeGuardViolation([guard], after, 0, 7), null);
-  assert.equal(nextHammer(0, 0), 1);
-  assert.equal(nextHammer(1, 0), 0);
-  assert.equal(nextHammer(-1, 1), 1);
-  assert.equal(drawPoints(makeStone(0, 0, SHEET.teeY)), 5);
+test('free guard protects first five, hammer rules, hog fault', () => {
+  const guard = makeStone('blue', 31.6, 0.2);
+  assert.equal(freeGuardProtectsFirstFiveStones(guard, 3), true);
+  assert.equal(freeGuardProtectsFirstFiveStones(guard, 6), false);
+  assert.equal(hammerAfterEndBlankKeepsHammer(null, 'blue'), 'blue');
+  assert.equal(hammerAfterEndBlankKeepsHammer('red', 'blue'), 'blue');
+  assert.equal(hammerAfterEndBlankKeepsHammer('blue', 'blue'), 'red');
+  assert.equal(hogLineFaultStoneNeverCrossed(makeStone('red', 27, 0), false), true);
+  assert.equal(hogLineFaultStoneNeverCrossed(makeStone('red', 27, 0), true), false);
 });
-
-test('AI skip finds a legal shot against a counting stone', () => {
-  const stones = [makeStone(0, 0.05, SHEET.teeY), makeStone(1, 0.1, 19.2)];
-  const { best, considered } = chooseShot(stones, 1, { throwNumber: 9, leftMine: 4, leftOpp: 4 });
-  assert.ok(best && Number.isFinite(best.value));
-  assert.ok(considered.length >= 2);
-  const sim = simulateShot(stones, 1, best.aimX, best.speed, best.turn);
-  assert.ok(sim.crossedHog || sim.delivered.out);
+test('AI returns a legal shot through the same physics', () => {
+  const stones = [makeStone('red', 34.6, 0.2), makeStone('blue', 31.7, -0.3)];
+  const shot = aiSearchesTakeoutsAndDraws(stones, 'blue', 'blue', 'League', () => 0.5);
+  assert.ok(['draw', 'guard', 'freeze', 'hit', 'peel', 'raise'].includes(shot.call));
+  assert.ok(shot.weight > 7 && shot.weight < 13);
+  assert.ok(Math.abs(shot.angle) < 0.12);
+  const sim = simulateShot(stones, shot);
+  assert.ok(Number.isFinite(sim.shooter.x) && Number.isFinite(sim.shooter.y));
+});
+test('AI with hammer last stone finds a scoring draw on empty house', () => {
+  const shot = aiSearchesTakeoutsAndDraws([], 'blue', 'blue', 'Skip', () => 0.5);
+  const sim = simulateShot([], shot);
+  const c = countHousePointsOnlyClosestTeamScores(sim.stones);
+  assert.equal(c.team, 'blue');
 });
